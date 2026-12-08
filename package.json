@@ -2,14 +2,20 @@
   "name": "to_do_v1",
   "private": true,
   "version": "1.0.0",
-  "description": "TO_DO_v1 — a playful little to-do list.",
+  "description": "TO_DO_v1 - a playful little to-do list with real email sign-in.",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "vite",
+    "dev:api": "node --watch --env-file-if-exists=.env server/index.mjs",
     "build": "tsc -b && vite build",
+    "start": "node server/index.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "express": "^5.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

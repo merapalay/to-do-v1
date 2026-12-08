@@ -1,6 +1,6 @@
 # TO_DO_v1
 
-A playful little to-do app with shared groups, a dashboard, and passwordless sign-in. Built with Vite, React, and TypeScript.
+A playful little to-do app with shared groups, a dashboard, and real passwordless sign-in. Built with Vite, React, and TypeScript, with a small Node/Express API for email authentication.
 
 ## Features
 
@@ -23,7 +23,7 @@ A playful little to-do app with shared groups, a dashboard, and passwordless sig
 ### Groups
 
 - Create a group with a name, emoji, and colour
-- Every group gets an invite code — a friend signs in with a different email and joins with that code
+- Every group gets an invite code — a friend joins with that code
 - Shared task list with **assignee**, due date, and priority
 - Assignee pills, member list with open-task counts, and per-group progress
 - Only groups you belong to appear in your list — other groups stay hidden until you join with their code
@@ -31,10 +31,12 @@ A playful little to-do app with shared groups, a dashboard, and passwordless sig
 ### Auth
 
 - Centered, mobile-responsive login screen
-- **Email magic link** (default) or **6-digit OTP code**, plus an optional password fallback
-- Clear feedback for "sending", "sent", validation errors, resend, and expiry copy
+- **Real email magic link** (default) or **6-digit email code**, delivered through Resend or Brevo
+- Optional password fallback: set one from your profile once you're signed in
+- Codes and links expire after 10 minutes, are single-use, and lock out after 5 wrong attempts
+- Rate limiting on requests, verification, and password sign-in
+- Clear feedback for "sending", "sent", validation errors, resend, and expiry
 - Keyboard friendly: visible labels, live-region status, focus moved to the code field or sent heading, Enter submits
-- Demo inbox shows the code / opens the link, since this build has no backend
 
 ### Profile & theme
 
@@ -44,46 +46,120 @@ A playful little to-do app with shared groups, a dashboard, and passwordless sig
 
 ## Getting started
 
+Requires Node 22 or newer.
+
 ```bash
 npm install
-npm run dev
+cp .env.example .env      # Windows: copy .env.example .env
+npm run dev:api           # terminal 1: API on http://localhost:8787
+npm run dev               # terminal 2: Vite on http://localhost:5173
 ```
 
-Then open the URL Vite prints (usually http://localhost:5173).
+Open http://localhost:5173. The default `.env` uses the **console email provider**, so sign-in codes are printed in the API terminal and, with `DEV_SHOW_CODE=true`, shown on the login screen as a development note. No email is sent locally.
 
 ```bash
 npm run build     # type-check + production bundle into dist/
-npm run preview   # serve the production build locally
+npm start         # serve dist/ + the API from one Node process
+npm run preview   # preview just the static build (no API)
 ```
+
+## Email setup
+
+Pick one provider and put its keys in `.env` (or your host's environment). `EMAIL_PROVIDER` is optional; it is inferred from whichever API key is present.
+
+### Resend
+
+```dotenv
+RESEND_API_KEY=re_...
+RESEND_FROM=TO_DO_v1 <sign-in@yourdomain.com>
+```
+
+Resend requires a **verified domain** before it will deliver to arbitrary addresses. Without one, it only sends to the email address on your Resend account. Verify the domain in the Resend dashboard and use an address on it for `RESEND_FROM`.
+
+### Brevo
+
+```dotenv
+BREVO_API_KEY=xkeysib-...
+EMAIL_FROM=you@example.com
+EMAIL_FROM_NAME=TO_DO_v1
+```
+
+Brevo can verify a **single sender address**, so a domain is not required. Verify the sender in Brevo, then use it for `EMAIL_FROM`.
+
+### Local console
+
+```dotenv
+EMAIL_PROVIDER=console
+DEV_SHOW_CODE=true
+```
+
+Never enable the console provider in production: `EMAIL_PROVIDER=console` is ignored when `NODE_ENV=production` unless `ALLOW_CONSOLE_EMAIL=true`, and the API returns `503` when no provider is configured.
 
 ## Deployment
 
-The production build is static, and `vite.config.ts` uses relative asset paths so it works on GitHub Pages or any static host. Pushing to `main` runs `.github/workflows/deploy.yml`, which builds the app and publishes `dist/` to GitHub Pages.
+The API is a normal Node service, so it can run anywhere that supports Node 22 (Render, Railway, Fly.io, a VPS). The frontend is static and can stay on GitHub Pages.
+
+### 1. Deploy the API (Render blueprint)
+
+The repo includes `render.yaml`:
+
+1. Open <https://render.com/deploy?repo=https://github.com/merapalay/to-do-v1> and sign in with GitHub.
+2. Set the environment variables when prompted:
+   - `APP_URL` — the public frontend URL, e.g. `https://merapalay.github.io/to-do-v1/`
+   - `APP_ORIGIN` — the same URL (comma-separate multiple origins if needed)
+   - `RESEND_API_KEY` and `RESEND_FROM` — or `BREVO_API_KEY` and `EMAIL_FROM`
+   - `AUTH_SECRET` is generated automatically by the blueprint
+3. Deploy. The API is healthy when `https://<service>.onrender.com/api/health` returns `{"ok":true}`.
+
+On Render's free plan the service spins down when idle (the first request afterwards takes a while), and the local `data/` directory is ephemeral. Users and password hashes can reset on redeploy; magic-link sign-in still works because accounts are recreated on first verification. Use a paid instance with a persistent disk, or a database, if you need durable passwords.
+
+### 2. Point the frontend at the API
+
+The Pages workflow builds with the `VITE_API_BASE_URL` repository variable.
 
 ```bash
-npm run build
-# deploy the dist/ folder to any static host
+gh variable set VITE_API_BASE_URL --body "https://<service>.onrender.com"
+gh workflow run "Deploy to GitHub Pages"
 ```
+
+Or set it in **GitHub → Settings → Secrets and variables → Actions → Variables**, then re-run the workflow. The build fails with a clear message if the variable is missing, so Pages never deploys a frontend that has no API.
+
+### Alternative: one service
+
+`npm start` serves both `dist/` and `/api`. If you deploy the Render service as the whole app instead of splitting it:
+
+- Set `APP_URL` and `APP_ORIGIN` to the Render URL.
+- No `VITE_API_BASE_URL` is needed; the frontend uses relative `/api` calls.
 
 ## How the data works
 
-Everything is stored in this browser — there is no server and no real email delivery.
+The server and the browser own different pieces:
 
-| Key | Contents |
-| --- | --- |
-| `to-do.session` | Signed-in email |
-| `to-do.profiles.v1` | Profile details per email |
-| `to-do.v1.<email>` | Personal tasks per email |
-| `to-do.groups.v1` | Groups, members, and shared tasks |
-| `to-do.theme.v2` | Light or dark preference |
+| Where | Key / file | Contents |
+| --- | --- | --- |
+| Server | `data/users.json` | Email, display name, optional password hash |
+| Server | memory | Pending codes/links (10 minutes) |
+| Browser | `to-do.session.v2` | Session token and signed-in user |
+| Browser | `to-do.profiles.v1` | Profile details per email |
+| Browser | `to-do.v1.<email>` | Personal tasks per email |
+| Browser | `to-do.groups.v1` | Groups, members, and shared tasks |
+| Browser | `to-do.theme.v2` | Light or dark preference |
 
-- First sign-in seeds a friendly starter task list and a sample **Weekend Crew** group.
-- Join that sample group with invite code **SUNNY42**, or create your own and share its code.
-- Sign out and sign in with another email to play the friend joining a group. Groups are shared across accounts on the same browser.
-- To start over, clear the site's storage.
+- Sign-in is real: the server generates the code, emails it, and signs a 30-day session token. Passwords are stored as scrypt hashes.
+- Tasks, profiles, and groups are still stored in this browser. That means group sharing currently works across different accounts **on the same device**, not across devices. Moving groups and tasks to the API is the next step for true multi-device sharing.
+- First sign-in seeds a friendly starter task list and a sample **Weekend Crew** group. Join it with invite code **SUNNY42**, or create your own.
+- To start over, clear the site's storage (and delete `data/users.json` locally).
+
+## Security notes
+
+- Set a long random `AUTH_SECRET` in production; the API refuses to start without one when `NODE_ENV=production`.
+- Codes are stored hashed, never in plain text, and are single-use with a 10-minute expiry and an attempt limit.
+- The session token is a signed JWT kept in `localStorage`, sent as `Authorization: Bearer …`. Serve the app over HTTPS.
+- CORS only allows the origins listed in `APP_ORIGIN`.
+- Changing a password does not revoke already-issued session tokens; they expire after 30 days. Add a token version or store sessions server-side if you need immediate revocation.
+- The in-memory rate limiter and challenge store assume a single API instance. Use Redis or a database if you scale horizontally.
 
 ## Notes
 
 - Drag-to-reorder uses the native HTML5 drag-and-drop API, so it works with a mouse or trackpad. The handle is hidden on small touch screens.
-- Authentication is simulated in the browser: no accounts are created and no email is sent. Wire `useAuth` and `LoginPage` up to a real provider when you add a backend.
 - The app uses hash routing (`#/tasks`, `#/groups`) so it works when served from any static path.

@@ -17,13 +17,50 @@ import { navigate, parseRoute, useHashRoute } from './router'
 
 export default function App() {
   const { theme, toggleTheme } = useTheme()
-  const { session, signIn, signOut } = useAuth()
+  const {
+    session,
+    booting,
+    bootError,
+    requestCode,
+    verifyCode,
+    signInWithPassword,
+    setPassword,
+    signOut,
+  } = useAuth()
+
+  if (booting) {
+    return (
+      <div className="auth">
+        <div className="auth__card auth__card--booting" role="status" aria-live="polite">
+          <div className="auth__brand">
+            <span className="auth__logo" aria-hidden="true">
+              ✓
+            </span>
+            <span className="auth__brand-name">
+              TO_DO<span className="auth__version">_v1</span>
+            </span>
+          </div>
+          <div className="auth__sent-icon" aria-hidden="true">
+            🔐
+          </div>
+          <h1 className="auth__title">Signing you in…</h1>
+          <p className="auth__subtitle">One moment while we check your link.</p>
+        </div>
+      </div>
+    )
+  }
 
   if (!session) {
     return (
       <LoginPage
-        onSignIn={(email) => {
-          signIn(email)
+        bootError={bootError}
+        onRequestCode={requestCode}
+        onVerifyCode={async (email, code) => {
+          await verifyCode(email, code)
+          navigate('dashboard')
+        }}
+        onPasswordSignIn={async (email, password) => {
+          await signInWithPassword(email, password)
           navigate('dashboard')
         }}
       />
@@ -36,6 +73,7 @@ export default function App() {
       session={session}
       theme={theme}
       onToggleTheme={toggleTheme}
+      onSetPassword={setPassword}
       onSignOut={() => {
         signOut()
         navigate('login')
@@ -48,12 +86,19 @@ interface SignedInProps {
   session: Session
   theme: Theme
   onToggleTheme: () => void
+  onSetPassword: (password: string) => Promise<void>
   onSignOut: () => void
 }
 
 const PAGES = ['dashboard', 'tasks', 'groups', 'profile']
 
-function SignedIn({ session, theme, onToggleTheme, onSignOut }: SignedInProps) {
+function SignedIn({
+  session,
+  theme,
+  onToggleTheme,
+  onSetPassword,
+  onSignOut,
+}: SignedInProps) {
   const route = useHashRoute()
   const { page, id } = parseRoute(route)
 
@@ -131,7 +176,9 @@ function SignedIn({ session, theme, onToggleTheme, onSignOut }: SignedInProps) {
           todos={todos}
           groups={myGroups}
           theme={theme}
+          hasPassword={session.hasPassword}
           onUpdate={updateProfile}
+          onSetPassword={onSetPassword}
           onToggleTheme={onToggleTheme}
           onSignOut={onSignOut}
         />

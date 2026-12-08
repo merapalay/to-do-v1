@@ -2308,6 +2308,11 @@ a.hero-chip:hover {
   animation: auth-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.auth__card--booting {
+  align-items: center;
+  text-align: center;
+}
+
 @keyframes auth-in {
   from {
     opacity: 0;
@@ -2470,6 +2475,13 @@ a.hero-chip:hover {
   color: var(--danger);
 }
 
+.auth__error--block {
+  padding: 10px 12px;
+  line-height: 1.5;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  border-radius: var(--radius-sm);
+}
+
 .auth__submit {
   display: inline-flex;
   gap: 8px;
@@ -2564,6 +2576,10 @@ a.hero-chip:hover {
   cursor: not-allowed;
 }
 
+.auth__link-button--spaced {
+  margin-top: 10px;
+}
+
 .auth__sent-icon {
   display: grid;
   place-items: center;
@@ -2575,58 +2591,25 @@ a.hero-chip:hover {
   border-radius: 16px;
 }
 
-.auth__demo-inbox {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  align-items: flex-start;
+.auth__sent-note {
   padding: 14px;
   margin-top: 16px;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  color: var(--text-muted);
   background: var(--surface-soft);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-md);
 }
 
-.auth__demo-label {
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.auth__demo-inbox p {
-  margin: 0;
-  font-size: 0.8rem;
+.auth__dev-note {
+  padding: 10px 12px;
+  margin-top: 14px;
+  font-size: 0.76rem;
   line-height: 1.5;
   color: var(--text-muted);
-}
-
-.auth__demo-inbox .auth__submit {
-  width: 100%;
-  padding: 10px 16px;
-}
-
-.auth__code-display {
-  font-size: 1.7rem;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  color: var(--text);
-}
-
-.auth__copy {
-  font-family: inherit;
-  font-size: 0.76rem;
-  font-weight: 800;
-  color: var(--accent-strong);
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0;
-}
-
-.auth__copy:hover {
-  text-decoration: underline;
+  background: var(--surface-soft);
+  border-radius: var(--radius-sm);
 }
 
 .auth__code-input {
@@ -2668,6 +2651,20 @@ a.hero-chip:hover {
   line-height: 1.5;
   color: var(--text-muted);
   border-top: 1px solid var(--border);
+}
+
+.password-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.password-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 /* ---------- Responsive ---------- */

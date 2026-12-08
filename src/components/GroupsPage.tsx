@@ -263,8 +263,9 @@ export function GroupsPage({ groups, profile, onCreate, onJoin }: GroupsPageProp
 
       {sampleCode && (
         <p className="page-note">
-          💡 Demo tip: join the sample group with code <code>{sampleCode}</code>. Groups are stored
-          on this browser, so sign in with a second email to play the friend joining in.
+          💡 Tip: join the sample group with code <code>{sampleCode}</code>. Groups are stored in
+          this browser for now, so a friend can join by signing in with a second email on this
+          device.
         </p>
       )}
     </div>

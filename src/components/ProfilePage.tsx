@@ -12,7 +12,9 @@ interface ProfilePageProps {
   todos: Todo[]
   groups: Group[]
   theme: Theme
+  hasPassword: boolean
   onUpdate: (patch: Partial<Pick<Profile, 'name' | 'bio' | 'color'>>) => void
+  onSetPassword: (password: string) => Promise<void>
   onToggleTheme: () => void
   onSignOut: () => void
 }
@@ -30,7 +32,9 @@ export function ProfilePage({
   todos,
   groups,
   theme,
+  hasPassword: initialHasPassword,
   onUpdate,
+  onSetPassword,
   onToggleTheme,
   onSignOut,
 }: ProfilePageProps) {
@@ -39,6 +43,12 @@ export function ProfilePage({
   const [color, setColor] = useState<AvatarColor>(profile.color)
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState('')
+  const [passwordOverride, setPasswordOverride] = useState<boolean | null>(null)
+  const [newPassword, setNewPassword] = useState('')
+  const [passwordFeedback, setPasswordFeedback] = useState('')
+  const [passwordError, setPasswordError] = useState('')
+  const [passwordSaving, setPasswordSaving] = useState(false)
+  const hasPassword = passwordOverride ?? initialHasPassword
 
   const done = todos.filter((todo) => todo.done).length
   const sharedOpen = groups.reduce(
@@ -60,6 +70,34 @@ export function ProfilePage({
     setError('')
     setFeedback('Profile saved.')
     window.setTimeout(() => setFeedback(''), 2500)
+  }
+
+  async function handlePasswordSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (newPassword.length < 8) {
+      setPasswordError('Use a password with at least 8 characters.')
+      return
+    }
+
+    setPasswordSaving(true)
+    setPasswordError('')
+    try {
+      await onSetPassword(newPassword)
+      setPasswordFeedback(
+        hasPassword ? 'Password updated.' : 'Password set. You can use it next time you sign in.',
+      )
+      setPasswordOverride(true)
+      setNewPassword('')
+      window.setTimeout(() => setPasswordFeedback(''), 3500)
+    } catch (passwordSaveError) {
+      setPasswordError(
+        passwordSaveError instanceof Error && passwordSaveError.message
+          ? passwordSaveError.message
+          : 'Could not save the password. Please try again.',
+      )
+    } finally {
+      setPasswordSaving(false)
+    }
   }
 
   return (
@@ -181,6 +219,53 @@ export function ProfilePage({
               <span aria-hidden="true">{theme === 'dark' ? '☀️' : '🌙'}</span>
               Switch to {theme === 'dark' ? 'light' : 'dark'} theme
             </button>
+          </section>
+
+          <section className="panel-card" aria-labelledby="password-heading">
+            <h2 id="password-heading">Password</h2>
+            <p className="panel-card__text">
+              {hasPassword
+                ? 'You can sign in with this password or with a one-time code.'
+                : 'Optional. Add a password to sign in without waiting for an email.'}
+            </p>
+            <form className="password-form" onSubmit={handlePasswordSave}>
+              <div className="field">
+                <label htmlFor="profile-password">
+                  {hasPassword ? 'New password' : 'Password'}
+                </label>
+                <input
+                  id="profile-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  placeholder="At least 8 characters"
+                  value={newPassword}
+                  onChange={(event) => {
+                    setNewPassword(event.target.value)
+                    if (passwordError) setPasswordError('')
+                  }}
+                  aria-invalid={passwordError ? true : undefined}
+                  aria-describedby={passwordError ? 'profile-password-error' : undefined}
+                />
+                {passwordError && (
+                  <p id="profile-password-error" className="field__error" role="alert">
+                    {passwordError}
+                  </p>
+                )}
+              </div>
+              <div className="password-form__actions">
+                <button
+                  type="submit"
+                  className="button button--soft"
+                  disabled={passwordSaving || newPassword.length < 8}
+                >
+                  {passwordSaving ? 'Saving…' : hasPassword ? 'Update password' : 'Set password'}
+                </button>
+                <span className="inline-note" role="status" aria-live="polite">
+                  {passwordFeedback}
+                </span>
+              </div>
+            </form>
           </section>
 
           <section className="panel-card panel-card--danger">

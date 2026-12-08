@@ -5,6 +5,9 @@ node_modules/
 dist/
 dist-ssr/
 
+# Server data (users, password hashes)
+data/
+
 # Logs
 *.log
 npm-debug.log*
