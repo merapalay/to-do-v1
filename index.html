@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='88'>✅</text></svg>"
+    />
+    <meta name="description" content="TO_DO_v1 — a playful little to-do list with shared groups." />
+    <meta name="theme-color" content="#0f9d76" />
+    <title>TO_DO_v1</title>
+    <script>
+      // Light is the default. A saved theme choice is honored before paint.
+      try {
+        var storedTheme = localStorage.getItem('to-do.theme.v2')
+        document.documentElement.dataset.theme =
+          storedTheme === 'dark' || storedTheme === 'light' ? storedTheme : 'light'
+      } catch (error) {
+        document.documentElement.dataset.theme = 'light'
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
