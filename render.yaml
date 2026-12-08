@@ -13,16 +13,13 @@ services:
         value: production
       - key: AUTH_SECRET
         generateValue: true
+      # Public URL of the app (GitHub Pages or a custom domain).
       - key: APP_URL
         sync: false
+      # Allowed browser origin(s) for CORS; normally the same as APP_URL.
       - key: APP_ORIGIN
         sync: false
-      - key: EMAIL_PROVIDER
-        sync: false
-      - key: RESEND_API_KEY
-        sync: false
-      - key: RESEND_FROM
-        sync: false
+      # Brevo: verify the sender email in Brevo, then paste the API key here.
       - key: BREVO_API_KEY
         sync: false
       - key: EMAIL_FROM

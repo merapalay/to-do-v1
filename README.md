@@ -99,19 +99,23 @@ Never enable the console provider in production: `EMAIL_PROVIDER=console` is ign
 
 The API is a normal Node service, so it can run anywhere that supports Node 22 (Render, Railway, Fly.io, a VPS). The frontend is static and can stay on GitHub Pages.
 
-### 1. Deploy the API (Render blueprint)
+### 1. Deploy the API (Render blueprint, Brevo)
 
-The repo includes `render.yaml`:
+The repo includes `render.yaml`, already trimmed to the Brevo variables:
 
-1. Open <https://render.com/deploy?repo=https://github.com/merapalay/to-do-v1> and sign in with GitHub.
-2. Set the environment variables when prompted:
-   - `APP_URL` — the public frontend URL, e.g. `https://merapalay.github.io/to-do-v1/`
-   - `APP_ORIGIN` — the same URL (comma-separate multiple origins if needed)
-   - `RESEND_API_KEY` and `RESEND_FROM` — or `BREVO_API_KEY` and `EMAIL_FROM`
-   - `AUTH_SECRET` is generated automatically by the blueprint
-3. Deploy. The API is healthy when `https://<service>.onrender.com/api/health` returns `{"ok":true}`.
+1. Create a free Brevo account, verify one sender address under **Senders & IP → Senders**, and create an API key under **SMTP & API → API Keys**. Copy the key (`xkeysib-…`).
+2. Open <https://render.com/deploy?repo=https://github.com/merapalay/to-do-v1> and sign in with GitHub.
+3. When prompted, set:
+   - `APP_URL` — `https://merapalay.github.io/to-do-v1/`
+   - `APP_ORIGIN` — the same URL
+   - `BREVO_API_KEY` — the key from step 1
+   - `EMAIL_FROM` — the sender address you verified in Brevo
+   - `EMAIL_FROM_NAME` is prefilled; `AUTH_SECRET` is generated automatically
+4. Deploy. The API is healthy when `https://<service>.onrender.com/api/health` returns `{"ok":true,"emailProvider":"brevo"}`.
 
 On Render's free plan the service spins down when idle (the first request afterwards takes a while), and the local `data/` directory is ephemeral. Users and password hashes can reset on redeploy; magic-link sign-in still works because accounts are recreated on first verification. Use a paid instance with a persistent disk, or a database, if you need durable passwords.
+
+To use Resend instead, add `RESEND_API_KEY` and `RESEND_FROM` in the Render dashboard and remove the Brevo variables. The server picks the provider automatically.
 
 ### 2. Point the frontend at the API
 
