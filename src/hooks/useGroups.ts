@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { avatarColorFor, createId, isoDate } from '../lib/data'
+import { isGroup } from '../lib/validate'
 import type { AvatarColor, Group, GroupMember, Priority, Todo, TodoPatch } from '../types'
 
 const GROUPS_KEY = 'to-do.groups.v1'
@@ -97,7 +98,7 @@ function loadGroups(me: Me): Group[] {
     const raw = localStorage.getItem(GROUPS_KEY)
     if (raw === null) return [sampleGroup(me)]
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as Group[]) : []
+    return Array.isArray(parsed) ? parsed.filter(isGroup).slice(0, 200) : []
   } catch {
     return [sampleGroup(me)]
   }
@@ -210,7 +211,7 @@ export function useGroups(me: Me) {
 
   const addGroupTask = useCallback(
     (groupId: string, text: string, dueDate: string | null, priority: Priority, assigneeId: string | null) => {
-      const trimmed = text.trim()
+      const trimmed = text.trim().slice(0, 200)
       if (!trimmed) return
       setGroups((prev) =>
         prev.map((group) =>
@@ -238,12 +239,27 @@ export function useGroups(me: Me) {
   )
 
   const updateGroupTask = useCallback((groupId: string, taskId: string, patch: TodoPatch) => {
+    const safe: TodoPatch = {}
+    if (typeof patch.text === 'string') safe.text = patch.text.trim().slice(0, 200)
+    if (typeof patch.done === 'boolean') safe.done = patch.done
+    if (
+      patch.dueDate === null ||
+      (typeof patch.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(patch.dueDate))
+    ) {
+      safe.dueDate = patch.dueDate
+    }
+    if (patch.priority === 'low' || patch.priority === 'medium' || patch.priority === 'high') {
+      safe.priority = patch.priority
+    }
+    if (patch.assigneeId === null || typeof patch.assigneeId === 'string') {
+      safe.assigneeId = patch.assigneeId
+    }
     setGroups((prev) =>
       prev.map((group) =>
         group.id === groupId
           ? {
               ...group,
-              tasks: group.tasks.map((task) => (task.id === taskId ? { ...task, ...patch } : task)),
+              tasks: group.tasks.map((task) => (task.id === taskId ? { ...task, ...safe } : task)),
             }
           : group,
       ),

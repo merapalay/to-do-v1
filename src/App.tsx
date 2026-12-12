@@ -13,6 +13,7 @@ import { useProfile } from './hooks/useProfile'
 import { useTheme } from './hooks/useTheme'
 import type { Theme } from './hooks/useTheme'
 import { useTodos } from './hooks/useTodos'
+import { clearLocalAccountData } from './lib/data'
 import { navigate, parseRoute, useHashRoute } from './router'
 
 export default function App() {
@@ -26,6 +27,7 @@ export default function App() {
     signInWithPassword,
     setPassword,
     signOut,
+    deleteAccount,
   } = useAuth()
 
   if (booting) {
@@ -74,8 +76,13 @@ export default function App() {
       theme={theme}
       onToggleTheme={toggleTheme}
       onSetPassword={setPassword}
-      onSignOut={() => {
-        signOut()
+      onDeleteAccount={async (password) => {
+        await deleteAccount(password)
+        clearLocalAccountData(session.email)
+        navigate('login')
+      }}
+      onSignOut={async () => {
+        await signOut()
         navigate('login')
       }}
     />
@@ -86,8 +93,9 @@ interface SignedInProps {
   session: Session
   theme: Theme
   onToggleTheme: () => void
-  onSetPassword: (password: string) => Promise<void>
-  onSignOut: () => void
+  onSetPassword: (password: string, currentPassword?: string) => Promise<void>
+  onDeleteAccount: (password?: string) => Promise<void>
+  onSignOut: () => Promise<void>
 }
 
 const PAGES = ['dashboard', 'tasks', 'groups', 'profile']
@@ -97,6 +105,7 @@ function SignedIn({
   theme,
   onToggleTheme,
   onSetPassword,
+  onDeleteAccount,
   onSignOut,
 }: SignedInProps) {
   const route = useHashRoute()
@@ -179,6 +188,7 @@ function SignedIn({
           hasPassword={session.hasPassword}
           onUpdate={updateProfile}
           onSetPassword={onSetPassword}
+          onDeleteAccount={onDeleteAccount}
           onToggleTheme={onToggleTheme}
           onSignOut={onSignOut}
         />

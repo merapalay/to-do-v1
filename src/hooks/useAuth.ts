@@ -1,57 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, authApi } from '../lib/api'
-import type { AuthSession, RequestCodeResult, SignInMode } from '../lib/api'
+import type { AuthResult, RequestCodeResult, SignInMode } from '../lib/api'
 import { navigate } from '../router'
 
 export interface Session {
+  id: string
   email: string
   name: string
-  token: string
   hasPassword: boolean
+  createdAt: number
   signedInAt: number
 }
 
-const SESSION_KEY = 'to-do.session.v2'
-const LEGACY_SESSION_KEY = 'to-do.session'
+const LEGACY_SESSION_KEYS = ['to-do.session', 'to-do.session.v2']
 
-function isSession(value: unknown): value is Session {
-  if (typeof value !== 'object' || value === null) return false
-  const session = value as Record<string, unknown>
-  return (
-    typeof session.email === 'string' &&
-    typeof session.name === 'string' &&
-    typeof session.token === 'string' &&
-    typeof session.hasPassword === 'boolean' &&
-    typeof session.signedInAt === 'number'
-  )
-}
-
-function loadSession(): Session | null {
-  try {
-    localStorage.removeItem(LEGACY_SESSION_KEY)
-    const raw = localStorage.getItem(SESSION_KEY)
-    if (!raw) return null
-    const parsed: unknown = JSON.parse(raw)
-    return isSession(parsed) ? parsed : null
-  } catch {
-    return null
-  }
-}
-
-function toSession(result: AuthSession): Session {
+function toSession(result: AuthResult): Session {
   return {
+    id: result.user.id,
     email: result.user.email,
     name: result.user.name,
-    token: result.token,
     hasPassword: result.user.hasPassword,
+    createdAt: result.user.createdAt,
     signedInAt: Date.now(),
   }
 }
 
 function magicTokenFromUrl(): string | null {
   try {
-    const url = new URL(window.location.href)
-    return url.searchParams.get('token')
+    return new URL(window.location.href).searchParams.get('token')
   } catch {
     return null
   }
@@ -62,10 +38,9 @@ function stripMagicTokenFromUrl() {
     const url = new URL(window.location.href)
     if (!url.searchParams.has('token')) return
     url.searchParams.delete('token')
-    const next = `${url.pathname}${url.search}${url.hash}`
-    window.history.replaceState(null, '', next)
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
   } catch {
-    // Address bar is not critical; signing in still works.
+    // The address bar is not critical; signing in still works.
   }
 }
 
@@ -76,80 +51,60 @@ function errorMessage(error: unknown): string {
 }
 
 export function useAuth() {
-  const [session, setSession] = useState<Session | null>(loadSession)
-  const [booting, setBooting] = useState(() => magicTokenFromUrl() !== null)
+  const [session, setSession] = useState<Session | null>(null)
+  const [booting, setBooting] = useState(true)
   const [bootError, setBootError] = useState('')
-  const exchangeStarted = useRef(false)
+  const bootStarted = useRef(false)
 
   useEffect(() => {
     try {
-      if (session) {
-        localStorage.setItem(SESSION_KEY, JSON.stringify(session))
-      } else {
-        localStorage.removeItem(SESSION_KEY)
-      }
+      for (const key of LEGACY_SESSION_KEYS) localStorage.removeItem(key)
     } catch {
-      // Storage unavailable: the session still works for this visit.
+      // Storage may be unavailable; no session is written there anymore.
     }
-  }, [session])
+  }, [])
 
   useEffect(() => {
-    if (exchangeStarted.current) return
-    exchangeStarted.current = true
+    if (bootStarted.current) return
+    bootStarted.current = true
 
     const token = magicTokenFromUrl()
     stripMagicTokenFromUrl()
-    if (!token) {
+
+    const done = (result: AuthResult | null) => {
+      if (result) {
+        setSession(toSession(result))
+        setBootError('')
+      }
       setBooting(false)
+    }
+
+    if (token) {
+      authApi
+        .exchangeToken(token)
+        .then((result) => {
+          done(result)
+          navigate('dashboard')
+        })
+        .catch((error) => {
+          setBootError(`${errorMessage(error)} You can request a fresh link or code below.`)
+          setBooting(false)
+        })
       return
     }
 
     authApi
-      .exchangeToken(token)
-      .then((result) => {
-        setSession(toSession(result))
-        setBootError('')
-        navigate('dashboard')
-      })
+      .refresh()
+      .then(done)
       .catch((error) => {
-        setBootError(
-          `${errorMessage(error)} You can request a fresh link or code below.`,
-        )
-      })
-      .finally(() => setBooting(false))
-  }, [])
-
-  useEffect(() => {
-    const token = session?.token
-    if (!token) return
-    let cancelled = false
-
-    authApi
-      .me(token)
-      .then(({ user }) => {
-        if (cancelled) return
-        setSession((current) =>
-          current && current.token === token
-            ? {
-                ...current,
-                email: user.email,
-                name: user.name,
-                hasPassword: user.hasPassword,
-              }
-            : current,
-        )
-      })
-      .catch((error) => {
-        if (cancelled) return
         if (error instanceof ApiError && error.status === 401) {
-          setSession((current) => (current?.token === token ? null : current))
+          done(null)
+          return
         }
+        setBootError(errorMessage(error))
+        setBooting(false)
       })
-
-    return () => {
-      cancelled = true
-    }
-  }, [session?.token])
+  }, [])
 
   const requestCode = useCallback(
     (email: string, mode: SignInMode): Promise<RequestCodeResult> => authApi.requestCode(email, mode),
@@ -168,23 +123,24 @@ export function useAuth() {
     setBootError('')
   }, [])
 
-  const setPassword = useCallback(
-    async (password: string) => {
-      if (!session) throw new ApiError('Please sign in again.', 401)
-      await authApi.setPassword(session.token, password)
-      setSession((current) => (current ? { ...current, hasPassword: true } : current))
-    },
-    [session],
-  )
+  const setPassword = useCallback(async (password: string, currentPassword?: string) => {
+    await authApi.setPassword(password, currentPassword)
+    setSession((current) => (current ? { ...current, hasPassword: true } : current))
+  }, [])
 
-  const signOut = useCallback(() => {
-    if (session) {
-      void authApi.signOut(session.token).catch(() => {
-        // Signing out locally is enough if the server is unreachable.
-      })
+  const signOut = useCallback(async () => {
+    try {
+      await authApi.signOut()
+    } catch {
+      // Signing out locally is the fallback if the server is unreachable.
     }
     setSession(null)
-  }, [session])
+  }, [])
+
+  const deleteAccount = useCallback(async (password?: string) => {
+    await authApi.deleteAccount(password)
+    setSession(null)
+  }, [])
 
   const clearBootError = useCallback(() => setBootError(''), [])
 
@@ -198,5 +154,6 @@ export function useAuth() {
     signInWithPassword,
     setPassword,
     signOut,
+    deleteAccount,
   }
 }

@@ -1,3 +1,5 @@
+import { config } from './config.mjs'
+
 const RESEND_ENDPOINT = 'https://api.resend.com/emails'
 const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email'
 
@@ -21,16 +23,11 @@ export function resolveEmailProvider() {
   const explicit = (process.env.EMAIL_PROVIDER || '').trim().toLowerCase()
   if (explicit === 'resend' || explicit === 'brevo') return explicit
   if (explicit === 'console') {
-    if (process.env.NODE_ENV !== 'production' || process.env.ALLOW_CONSOLE_EMAIL === 'true') {
-      return 'console'
-    }
-    return null
+    return config.allowConsoleEmail ? 'console' : null
   }
   if (process.env.RESEND_API_KEY) return 'resend'
   if (process.env.BREVO_API_KEY) return 'brevo'
-  if (process.env.NODE_ENV !== 'production' || process.env.ALLOW_CONSOLE_EMAIL === 'true') {
-    return 'console'
-  }
+  if (config.allowConsoleEmail) return 'console'
   return null
 }
 

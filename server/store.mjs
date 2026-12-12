@@ -1,18 +1,21 @@
-import fs from 'node:fs'
-import path from 'node:path'
 import crypto from 'node:crypto'
+import { config } from './config.mjs'
+import { createJsonStore } from './persist.mjs'
 import { hashCode } from './tokens.mjs'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const CHALLENGE_TTL_MS = 10 * 60 * 1000
-const MAX_ATTEMPTS = 5
+
+const userStore = createJsonStore({
+  fileName: 'users.json',
+  fallback: () => ({ users: {} }),
+})
 
 export function normalizeEmail(value) {
   return typeof value === 'string' ? value.trim().toLowerCase() : ''
 }
 
 export function isValidEmail(value) {
-  return EMAIL_PATTERN.test(value)
+  return typeof value === 'string' && value.length <= 254 && EMAIL_PATTERN.test(value)
 }
 
 export function nameFromEmail(email) {
@@ -22,98 +25,84 @@ export function nameFromEmail(email) {
   return cleaned.replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
-/* ------------------------------------------------------------------ */
-/* Users are persisted to a small JSON file so passwords survive      */
-/* restarts. OTP challenges stay in memory and expire after ten       */
-/* minutes, which is enough for a single-instance deployment.         */
-/* ------------------------------------------------------------------ */
+function users() {
+  const data = userStore.get()
+  if (!data.users || typeof data.users !== 'object') data.users = {}
 
-let users = null
-let saveTimer = null
-
-function dataDir() {
-  return process.env.DATA_DIR || path.join(process.cwd(), 'data')
-}
-
-function usersFile() {
-  return path.join(dataDir(), 'users.json')
-}
-
-function loadUsers() {
-  if (users) return users
-  try {
-    const parsed = JSON.parse(fs.readFileSync(usersFile(), 'utf8'))
-    users = parsed && typeof parsed.users === 'object' && parsed.users !== null ? parsed.users : {}
-  } catch {
-    users = {}
-  }
-  return users
-}
-
-export function flushUsers() {
-  if (!users) return
-  if (saveTimer !== null) {
-    clearTimeout(saveTimer)
-    saveTimer = null
-  }
-  const payload = JSON.stringify({ version: 1, users }, null, 2)
-  const target = usersFile()
-  const temp = `${target}.${process.pid}.tmp`
-  try {
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.writeFileSync(temp, payload, 'utf8')
-    fs.renameSync(temp, target)
-  } catch (error) {
-    console.error('[store] could not save users file:', error.message)
-    try {
-      fs.rmSync(temp, { force: true })
-    } catch {
-      /* ignore */
+  // Migrate records written before user ids existed.
+  let changed = false
+  for (const user of Object.values(data.users)) {
+    if (user && typeof user === 'object' && typeof user.id !== 'string') {
+      user.id = crypto.randomUUID()
+      changed = true
     }
   }
-}
-
-function scheduleSave() {
-  if (saveTimer !== null) clearTimeout(saveTimer)
-  saveTimer = setTimeout(flushUsers, 250)
-  saveTimer.unref?.()
+  if (changed) userStore.save()
+  return data.users
 }
 
 export function getUser(email) {
-  return loadUsers()[email] ?? null
+  return users()[email] ?? null
+}
+
+export function getUserById(id) {
+  if (typeof id !== 'string') return null
+  for (const user of Object.values(users())) {
+    if (user?.id === id) return user
+  }
+  return null
 }
 
 export function upsertUser(email) {
-  const all = loadUsers()
+  const all = users()
   const existing = all[email]
   if (existing) return existing
 
   const user = {
+    id: crypto.randomUUID(),
     email,
     name: nameFromEmail(email),
     passwordHash: null,
     createdAt: Date.now(),
   }
   all[email] = user
-  scheduleSave()
+  userStore.save()
   return user
 }
 
 export function setPasswordHash(email, passwordHash) {
-  const all = loadUsers()
+  const all = users()
   const user = all[email] ?? upsertUser(email)
   user.passwordHash = passwordHash
-  scheduleSave()
+  user.passwordUpdatedAt = Date.now()
+  userStore.save()
   return user
+}
+
+export function deleteUser(id) {
+  const all = users()
+  for (const [email, user] of Object.entries(all)) {
+    if (user?.id === id) {
+      delete all[email]
+      userStore.save()
+      return true
+    }
+  }
+  return false
 }
 
 export function publicUser(user) {
   return {
+    id: user.id,
     email: user.email,
     name: user.name,
     hasPassword: Boolean(user.passwordHash),
     createdAt: user.createdAt,
   }
+}
+
+export function flushUsers() {
+  userStore.flush()
 }
 
 /* ------------------------------------------------------------------ */
@@ -124,17 +113,17 @@ const challenges = new Map()
 const challengeByEmail = new Map()
 
 export function createChallenge(email, mode) {
-  const id = crypto.randomBytes(24).toString('base64url')
+  const id = crypto.randomBytes(32).toString('base64url')
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
   const challenge = {
     id,
     email,
     mode,
     code,
-    codeHash: hashCode(code, id),
+    codeHash: hashCode(code, id, config.authSecret),
     attempts: 0,
     createdAt: Date.now(),
-    expiresAt: Date.now() + CHALLENGE_TTL_MS,
+    expiresAt: Date.now() + config.challengeTtlMs,
   }
 
   const previousId = challengeByEmail.get(email)
@@ -146,11 +135,11 @@ export function createChallenge(email, mode) {
 }
 
 export function challengeTtlSeconds() {
-  return CHALLENGE_TTL_MS / 1000
+  return config.challengeTtlMs / 1000
 }
 
 export function maxAttempts() {
-  return MAX_ATTEMPTS
+  return config.maxCodeAttempts
 }
 
 export function getChallengeByEmail(email) {
@@ -170,22 +159,46 @@ export function deleteChallenge(challenge) {
   }
 }
 
+export function deleteChallengesForEmail(email) {
+  const challenge = getChallengeByEmail(email)
+  if (challenge) deleteChallenge(challenge)
+}
+
+export function challengeCount() {
+  return challenges.size
+}
+
 /* ------------------------------------------------------------------ */
-/* Simple in-memory rate limiting                                     */
+/* In-memory rate limiting (single instance)                          */
 /* ------------------------------------------------------------------ */
 
 const buckets = new Map()
+const MAX_BUCKETS = 10_000
 
 export function rateLimit(key, max, windowMs) {
   const now = Date.now()
   const hits = (buckets.get(key) ?? []).filter((time) => now - time < windowMs)
+
   if (hits.length >= max) {
     buckets.set(key, hits)
-    return false
+    const retryAfterMs = Math.max(1000, windowMs - (now - hits[0]))
+    return { ok: false, retryAfterMs }
   }
+
   hits.push(now)
   buckets.set(key, hits)
-  return true
+
+  // Bound memory even when an attacker rotates keys.
+  if (buckets.size > MAX_BUCKETS) {
+    const oldest = buckets.keys().next().value
+    if (oldest !== undefined) buckets.delete(oldest)
+  }
+
+  return { ok: true, retryAfterMs: 0 }
+}
+
+export function resetRateLimit(key) {
+  buckets.delete(key)
 }
 
 const cleanup = setInterval(() => {

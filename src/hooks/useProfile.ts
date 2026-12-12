@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { avatarColorFor } from '../lib/data'
+import { isProfile } from '../lib/validate'
 import type { AvatarColor, GroupMember } from '../types'
 
 export interface Profile {
@@ -18,7 +19,11 @@ function loadProfiles(): Record<string, Profile> {
     if (!raw) return {}
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null) return {}
-    return parsed as Record<string, Profile>
+    return Object.fromEntries(
+      Object.entries(parsed as Record<string, unknown>).filter(
+        ([key, value]) => typeof key === 'string' && isProfile(value),
+      ),
+    ) as Record<string, Profile>
   } catch {
     return {}
   }
@@ -72,7 +77,13 @@ export function useProfile(email: string) {
     (patch: Partial<Pick<Profile, 'name' | 'bio' | 'color'>>) => {
       setProfiles((prev) => {
         const current = prev[email] ?? createProfile(email)
-        return { ...prev, [email]: { ...current, ...patch } }
+        const safe: Partial<Profile> = {}
+        if (typeof patch.name === 'string' && patch.name.trim()) {
+          safe.name = patch.name.trim().slice(0, 40)
+        }
+        if (typeof patch.bio === 'string') safe.bio = patch.bio.trim().slice(0, 160)
+        if (patch.color) safe.color = patch.color
+        return { ...prev, [email]: { ...current, ...safe } }
       })
     },
     [email],

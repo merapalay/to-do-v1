@@ -1,25 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createId, isoDate } from '../lib/data'
+import { isTodo } from '../lib/validate'
 import type { Priority, Todo, TodoPatch } from '../types'
-
-const PRIORITIES = new Set(['low', 'medium', 'high'])
 
 function storageKey(email: string): string {
   return `to-do.v1.${email.toLowerCase()}`
-}
-
-function isTodo(value: unknown): value is Todo {
-  if (typeof value !== 'object' || value === null) return false
-  const todo = value as Record<string, unknown>
-  return (
-    typeof todo.id === 'string' &&
-    typeof todo.text === 'string' &&
-    typeof todo.done === 'boolean' &&
-    typeof todo.createdAt === 'number' &&
-    typeof todo.priority === 'string' &&
-    PRIORITIES.has(todo.priority) &&
-    (todo.dueDate === null || typeof todo.dueDate === 'string')
-  )
 }
 
 function starterTodos(): Todo[] {
@@ -65,7 +50,7 @@ function loadTodos(email: string): Todo[] {
     const raw = localStorage.getItem(storageKey(email))
     if (raw === null) return starterTodos()
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.filter(isTodo) : []
+    return Array.isArray(parsed) ? parsed.filter(isTodo).slice(0, 5000) : []
   } catch {
     return starterTodos()
   }
@@ -83,7 +68,7 @@ export function useTodos(email: string) {
   }, [email, todos])
 
   const addTodo = useCallback((text: string, dueDate: string | null, priority: Priority) => {
-    const trimmed = text.trim()
+    const trimmed = text.trim().slice(0, 200)
     if (!trimmed) return
     setTodos((prev) => [
       {
@@ -107,7 +92,19 @@ export function useTodos(email: string) {
   }, [])
 
   const updateTodo = useCallback((id: string, patch: TodoPatch) => {
-    setTodos((prev) => prev.map((todo) => (todo.id === id ? { ...todo, ...patch } : todo)))
+    const safe: TodoPatch = {}
+    if (typeof patch.text === 'string') safe.text = patch.text.trim().slice(0, 200)
+    if (typeof patch.done === 'boolean') safe.done = patch.done
+    if (patch.dueDate === null || (typeof patch.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(patch.dueDate))) {
+      safe.dueDate = patch.dueDate
+    }
+    if (patch.priority === 'low' || patch.priority === 'medium' || patch.priority === 'high') {
+      safe.priority = patch.priority
+    }
+    if (patch.assigneeId === null || typeof patch.assigneeId === 'string') {
+      safe.assigneeId = patch.assigneeId
+    }
+    setTodos((prev) => prev.map((todo) => (todo.id === id ? { ...todo, ...safe } : todo)))
   }, [])
 
   const moveTodo = useCallback((draggedId: string, targetId: string) => {

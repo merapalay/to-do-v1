@@ -120,8 +120,8 @@ export function LoginPage({
       setError('Enter a valid email address first.')
       return
     }
-    if (password.length < 8) {
-      setError('Passwords need at least 8 characters.')
+    if (password.length < 1) {
+      setError('Enter your password.')
       return
     }
 
@@ -351,7 +351,7 @@ export function LoginPage({
             <h1 className="auth__title">Sign in with password</h1>
             <p className="auth__subtitle">
               Use the password you added from your profile. If you haven&apos;t set one, sign in
-              with a code first.
+              with a code first. Passwords are at least 12 characters when created.
             </p>
 
             <form className="auth__form" onSubmit={handlePassword} noValidate>
@@ -379,7 +379,7 @@ export function LoginPage({
                   ref={passwordRef}
                   type="password"
                   autoComplete="current-password"
-                  placeholder="At least 8 characters"
+                  placeholder="Your password"
                   value={password}
                   onChange={(event) => {
                     setPassword(event.target.value)

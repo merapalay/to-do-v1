@@ -3,7 +3,9 @@ services:
     name: to-do-v1
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build
+    # The recommended deployment serves the built frontend and the API from
+    # this one service, so session cookies are first-party.
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
@@ -13,10 +15,10 @@ services:
         value: production
       - key: AUTH_SECRET
         generateValue: true
-      # Public URL of the app (GitHub Pages or a custom domain).
+      # Public URL of this service, e.g. https://to-do-v1.onrender.com.
       - key: APP_URL
         sync: false
-      # Allowed browser origin(s) for CORS; normally the same as APP_URL.
+      # Allowed browser origin(s) for CORS and origin checks; use APP_URL.
       - key: APP_ORIGIN
         sync: false
       # Brevo: verify the sender email in Brevo, then paste the API key here.
@@ -26,3 +28,7 @@ services:
         sync: false
       - key: EMAIL_FROM_NAME
         value: TO_DO_v1
+      # Only for an optional split frontend (GitHub Pages + Render). Browsers
+      # may block third-party cookies; same-origin hosting needs no override.
+      # - key: COOKIE_SAMESITE
+      #   value: none
